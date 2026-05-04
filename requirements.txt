@@ -1,0 +1,14 @@
+langchain 
+langchain-groq 
+langgraph 
+pdf2image 
+easyocr 
+langchain-huggingface 
+langchain-chroma 
+chromadb
+python-dotenv
+sentence-transformer
+openai-whisper
+selenium
+rich
+pydantic

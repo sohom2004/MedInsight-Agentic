@@ -17,6 +17,7 @@ CHROMA_DIR.mkdir(exist_ok=True)
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 IPGEOLOCATION_API_KEY = os.getenv("IPGEOLOCATION_API_KEY")
+SERPAPI_KEY = os.getenv("SERPAPI_KEY")
 
 LLM_MODEL = "openai/gpt-oss-120b"
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"

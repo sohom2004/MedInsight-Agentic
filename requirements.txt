@@ -12,3 +12,5 @@ openai-whisper
 selenium
 rich
 pydantic
+serpapi
+pipeline

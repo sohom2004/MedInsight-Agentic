@@ -1,11 +1,24 @@
 from langchain.agents import create_agent
 from langchain.tools import tool
 from langchain_groq import ChatGroq
+from pydantic import BaseModel
 from settings import GROQ_API_KEY, LLM_MODEL
+from typing import List, Dict, Any
 
 # OCR tools
 from tools.ingestion_tools import ocr_tool
 from tools.ingestion_tools import save_findings
+
+
+# ── Pydantic schemas ──────────────────────────────────────────────────────────
+
+class SaveFindingsInput(BaseModel):
+    findings: List[str]
+    values: Dict[str, Any]
+    patient_id: str
+
+
+# ── Tool definitions ──────────────────────────────────────────────────────────
 
 @tool
 def ocr_tool_(img_paths: str) -> str:
@@ -18,19 +31,27 @@ def ocr_tool_(img_paths: str) -> str:
     return ocr_tool(img_paths)
 
 
-@tool
-def save_findings_tool(input_data: str) -> str:
+@tool("save_findings_tool", args_schema=SaveFindingsInput)
+def save_findings_tool(findings: List[str], values: Dict[str, Any], patient_id: str) -> str:
     """
-    Save extracted findings to vector DB.
+    Save extracted findings to the vector DB.
 
-    Input: JSON/dict string with:
-    - findings (list)
-    - values (dict)
-    - patient_id (string)
+    Args:
+        findings:   List of clinical finding strings extracted from the report.
+        values:     Dict of key-value medical measurements (e.g. {"Hemoglobin": "10.9 g/dL"}).
+        patient_id: The patient identifier string.
 
-    Returns metadata JSON.
+    Returns:
+        JSON string of saved metadata: {report_id, patient_id, upload_date}.
     """
-    return save_findings(input_data)
+    return save_findings({
+        "findings": findings,
+        "values": values,
+        "patient_id": patient_id,
+    })
+
+
+# ── Agent factory ─────────────────────────────────────────────────────────────
 
 def create_ingestion_agent():
     llm = ChatGroq(
@@ -43,52 +64,51 @@ def create_ingestion_agent():
         model=llm,
         tools=[
             ocr_tool_,
-            save_findings_tool
+            save_findings_tool,
         ]
     )
 
     return agent
 
+
+# ── Public entry-point tool ───────────────────────────────────────────────────
+
 @tool
 def run_ingestion(file_path: str, patient_id: str) -> dict:
     """
     Ingest a medical report FILE (PDF or image) for a patient.
- 
+
     Use this agent ONLY when a physical file path is provided (PDF, image, audio).
     Do NOT use this for text queries, questions about history, or chat — use chat_agent instead.
- 
+
     Required inputs:
     - patient_id: the patient identifier string
     - file_path: absolute or relative path to the file being processed
- 
+
     Returns extracted findings, values, and metadata saved to the vector DB.
     """
-
     agent = create_ingestion_agent()
 
     prompt = f"""
 You are a medical ingestion agent. Follow these steps STRICTLY:
 
-STEP 1: Run ocr_tool to extract text
+STEP 1: Run ocr_tool_ with the file path below to extract raw text.
 
-STEP 2: Analyse OCR text and extract:
-- findings: key clinical observations
-- values: important medical values (key-value pairs)
+STEP 2: Analyse the OCR text and extract:
+- findings: a list of key clinical observation strings
+- values:   a dict of important medical measurements, e.g. {{"Hemoglobin": "10.9 g/dL"}}
 
-STEP 3: Call save_findings_tool with:
-{{
-  "findings": <list>,
-  "values": <dict>,
-  "patient_id": "{patient_id}"
-}}
+STEP 3: Call save_findings_tool with the three named arguments:
+  - findings:   <list of strings>
+  - values:     <dict of key-value pairs>
+  - patient_id: "{patient_id}"
 
 IMPORTANT RULES:
-- DO NOT hallucinate findings
-- DO NOT skip tool usage
-- OCR output must be used for extraction
-- Output must be valid JSON
+- DO NOT hallucinate findings — only use what is present in the OCR text
+- DO NOT skip any tool call
+- The OCR output MUST be the sole source for extraction
 
-FINAL OUTPUT FORMAT:
+FINAL OUTPUT FORMAT (JSON ONLY, no markdown):
 {{
   "findings": [...],
   "values": {{...}},
@@ -100,8 +120,8 @@ File path:
 """
 
     response = agent.invoke({
-    "messages": [
-        {"role": "user", "content": prompt}
+        "messages": [
+            {"role": "user", "content": prompt}
         ]
     })
 
@@ -112,7 +132,6 @@ File path:
 
     output = messages[-1].content
 
-    # Robust parsing (reuse your approach)
     try:
         import ast
         return ast.literal_eval(output)
@@ -121,6 +140,5 @@ File path:
             "findings": [],
             "values": {},
             "metadata": {},
-            "raw_output": output
+            "raw_output": output,
         }
-        
